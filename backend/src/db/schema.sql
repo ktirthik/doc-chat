@@ -39,6 +39,9 @@ CREATE TABLE IF NOT EXISTS document_chunks (
 );
 
 CREATE INDEX IF NOT EXISTS idx_chunks_user_document ON document_chunks (user_id, document_id);
+-- GIN index used by the ts_rank full-text component of hybrid retrieval.
+CREATE INDEX IF NOT EXISTS idx_chunks_content_fts
+  ON document_chunks USING gin(to_tsvector('english', content));
 CREATE INDEX IF NOT EXISTS idx_chunks_embedding_hnsw
   ON document_chunks USING hnsw (embedding vector_cosine_ops)
   WITH (m = 16, ef_construction = 64);

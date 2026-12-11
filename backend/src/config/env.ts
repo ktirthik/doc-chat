@@ -18,6 +18,7 @@ const envSchema = z
     ANTHROPIC_API_KEY: z.string().min(1, 'ANTHROPIC_API_KEY is required'),
     EMBEDDING_MODEL: z.string().min(1).default('text-embedding-3-small'),
     CHAT_MODEL: z.string().min(1).default('claude-sonnet-4-6'),
+    GENERATION_MODEL: z.string().min(1).default('gpt-4o-mini'),
     UPLOAD_DIR: z.string().min(1).default('./uploads'),
     MAX_UPLOAD_MB: z.coerce.number().int().min(1).max(200).default(50),
     FRONTEND_URL: z.string().url().default('http://localhost:3000'),
@@ -29,13 +30,13 @@ export type Env = z.infer<typeof envSchema>;
 
 function loadEnv(): Env {
   const { NODE_ENV, PORT, DATABASE_URL, JWT_SECRET, JWT_EXPIRES_IN, OPENAI_API_KEY,
-    ANTHROPIC_API_KEY, EMBEDDING_MODEL, CHAT_MODEL, UPLOAD_DIR, MAX_UPLOAD_MB, FRONTEND_URL,
-    LLAMA_CLOUD_API_KEY } = process.env;
+    ANTHROPIC_API_KEY, EMBEDDING_MODEL, CHAT_MODEL, GENERATION_MODEL, UPLOAD_DIR,
+    MAX_UPLOAD_MB, FRONTEND_URL, LLAMA_CLOUD_API_KEY } = process.env;
 
   const parsed = envSchema.safeParse({
     NODE_ENV, PORT, DATABASE_URL, JWT_SECRET, JWT_EXPIRES_IN, OPENAI_API_KEY,
-    ANTHROPIC_API_KEY, EMBEDDING_MODEL, CHAT_MODEL, UPLOAD_DIR, MAX_UPLOAD_MB, FRONTEND_URL,
-    LLAMA_CLOUD_API_KEY,
+    ANTHROPIC_API_KEY, EMBEDDING_MODEL, CHAT_MODEL, GENERATION_MODEL, UPLOAD_DIR,
+    MAX_UPLOAD_MB, FRONTEND_URL, LLAMA_CLOUD_API_KEY,
   });
 
   if (!parsed.success) {

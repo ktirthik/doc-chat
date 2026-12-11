@@ -109,31 +109,13 @@ export default function ChatPage() {
     setInput('');
     setSending(true);
     try {
-      const res = await api.sendMessage(text, [...selected]);
-      if (!res.ok || !res.body) throw new Error((await res.json().catch(() => null))?.error || 'Request failed');
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = '';
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        const lines = buf.split('\n');
-        buf = lines.pop() || '';
-        for (const line of lines) {
-          if (!line.startsWith('data: ')) continue;
-          let ev: any;
-          try {
-            ev = JSON.parse(line.slice(6));
-          } catch {
-            continue;
-          }
-          if (ev.type === 'delta') patchLast((m) => ({ ...m, content: m.content + ev.text }));
-          else if (ev.type === 'sources') patchLast((m) => ({ ...m, citations: ev.sources }));
-          else if (ev.type === 'error') patchLast((m) => ({ ...m, content: `Error: ${ev.message}`, streaming: false }));
-          else if (ev.type === 'done') patchLast((m) => ({ ...m, streaming: false }));
-        }
-      }
+      const data = await api.chat(text, [...selected]);
+      patchLast((m) => ({
+        ...m,
+        content: data.answer,
+        citations: data.citations,
+        streaming: false,
+      }));
     } catch (err: any) {
       patchLast((m) => ({ ...m, content: `Error: ${err.message}`, streaming: false }));
     } finally {

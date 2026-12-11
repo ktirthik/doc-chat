@@ -82,7 +82,14 @@ export const api = {
 
   clearMessages: () => apiFetch('/api/chat/messages', { method: 'DELETE' }),
 
-  // Returns a raw Response for SSE streaming
+  // High-precision RAG: returns { answer, citations, grounded }
+  chat: (message: string, documentIds: string[]) =>
+    apiFetch('/api/chat', {
+      method: 'POST',
+      body: JSON.stringify({ message, documentIds: documentIds.length ? documentIds : undefined }),
+    }),
+
+  // Raw SSE response (kept for backward compat)
   sendMessage: (content: string, documentIds: string[]): Promise<Response> => {
     const token = getToken();
     return fetch(`${BASE_URL}/api/chat/messages`, {
