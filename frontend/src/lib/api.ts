@@ -71,37 +71,23 @@ export const api = {
     });
   },
 
-  getDocument: (id: string) => apiFetch(`/api/documents/${id}`),
-
   deleteDocument: (id: string) => apiFetch(`/api/documents/${id}`, { method: 'DELETE' }),
 
   // Chat
-  getSessions: () => apiFetch('/api/chat/sessions'),
+  getMessages: () => apiFetch('/api/chat/messages'),
 
-  createSession: (title?: string, documentIds?: string[]) =>
-    apiFetch('/api/chat/sessions', {
-      method: 'POST',
-      body: JSON.stringify({ title, documentIds }),
-    }),
-
-  updateSession: (id: string, data: { title?: string; documentIds?: string[] }) =>
-    apiFetch(`/api/chat/sessions/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
-
-  deleteSession: (id: string) =>
-    apiFetch(`/api/chat/sessions/${id}`, { method: 'DELETE' }),
-
-  getMessages: (sessionId: string) => apiFetch(`/api/chat/sessions/${sessionId}/messages`),
+  clearMessages: () => apiFetch('/api/chat/messages', { method: 'DELETE' }),
 
   // Returns a raw Response for SSE streaming
-  sendMessage: (sessionId: string, content: string): Promise<Response> => {
+  sendMessage: (content: string, documentIds: string[]): Promise<Response> => {
     const token = getToken();
-    return fetch(`${BASE_URL}/api/chat/sessions/${sessionId}/messages`, {
+    return fetch(`${BASE_URL}/api/chat/messages`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ content }),
+      body: JSON.stringify({ content, documentIds }),
     });
   },
 };

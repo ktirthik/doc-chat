@@ -4,193 +4,153 @@ import path from 'path';
 import fs from 'fs';
 import { v4 as uuidv4 } from 'uuid';
 import { auth, AuthRequest } from '../middleware/auth';
-import { query } from '../db';
+import { pool, query } from '../db';
+import { env } from '../config/env';
 import { extractPDFPages, chunkPageText } from '../services/pdf';
 import { generateEmbeddings } from '../services/embeddings';
 
 const router = Router();
 
-const uploadDir = process.env.UPLOAD_DIR || './uploads';
-
-function getUserUploadDir(userId: string): string {
-  const dir = path.join(uploadDir, userId);
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  return dir;
-}
-
 const storage = multer.diskStorage({
   destination: (req: any, _file, cb) => {
-    const dir = getUserUploadDir(req.userId!);
+    const dir = path.join(env.UPLOAD_DIR, req.userId!);
+    fs.mkdirSync(dir, { recursive: true });
     cb(null, dir);
   },
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname);
-    cb(null, `${uuidv4()}${ext}`);
-  },
+  filename: (_req, _file, cb) => cb(null, `${uuidv4()}.pdf`),
 });
 
 const upload = multer({
   storage,
-  limits: { fileSize: 50 * 1024 * 1024 }, // 50MB
-  fileFilter: (_req, file, cb) => {
-    if (file.mimetype === 'application/pdf') {
-      cb(null, true);
-    } else {
-      cb(new Error('Only PDF files are accepted'));
-    }
-  },
+  limits: { fileSize: env.MAX_UPLOAD_MB * 1024 * 1024 },
+  fileFilter: (_req, file, cb) =>
+    file.mimetype === 'application/pdf' ? cb(null, true) : cb(new Error('Only PDF files are accepted')),
 });
+
+function removeFile(p: string) {
+  try {
+    fs.unlinkSync(p);
+  } catch {}
+}
 
 async function processDocument(documentId: string, userId: string, filePath: string) {
   try {
-    const { pages, pageCount } = await extractPDFPages(filePath);
-
-    // Build all chunks across all pages
-    const allChunks: Array<{ content: string; pageNum: number; chunkIndex: number }> = [];
-    for (const page of pages) {
-      const chunks = chunkPageText(page);
-      allChunks.push(...chunks);
-    }
-
+    const { pages } = await extractPDFPages(filePath);
+    const allChunks = pages.flatMap((p) => chunkPageText(p));
     if (allChunks.length === 0) {
-      await query(
-        `UPDATE documents SET status='error', error_message='No text could be extracted from PDF' WHERE id=$1`,
-        [documentId]
-      );
-      return;
+      throw new Error('No text could be extracted (scanned PDFs are not supported)');
     }
 
-    // Generate embeddings in batch
-    const texts = allChunks.map((c) => c.content);
-    const embeddings = await generateEmbeddings(texts);
+    const embeddings = await generateEmbeddings(allChunks.map((c) => c.content));
 
-    // Insert all chunks
-    for (let i = 0; i < allChunks.length; i++) {
-      const chunk = allChunks[i];
-      const embedding = embeddings[i];
-      const embStr = `[${embedding.join(',')}]`;
-
-      await query(
-        `INSERT INTO document_chunks (document_id, user_id, content, page_number, chunk_index, embedding)
-         VALUES ($1, $2, $3, $4, $5, $6::vector)`,
-        [documentId, userId, chunk.content, chunk.pageNum, chunk.chunkIndex, embStr]
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      // Abort if the document was deleted or superseded while we were embedding.
+      const still = await client.query(
+        `SELECT 1 FROM documents WHERE id=$1 AND user_id=$2 AND is_active FOR UPDATE`,
+        [documentId, userId]
       );
+      if (still.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return;
+      }
+      for (let i = 0; i < allChunks.length; i++) {
+        const c = allChunks[i];
+        await client.query(
+          `INSERT INTO document_chunks (document_id, user_id, content, page_number, chunk_index, embedding)
+           VALUES ($1,$2,$3,$4,$5,$6::vector)`,
+          [documentId, userId, c.content, c.pageNum, i, `[${embeddings[i].join(',')}]`]
+        );
+      }
+      await client.query(`UPDATE documents SET status='ready' WHERE id=$1 AND user_id=$2`, [documentId, userId]);
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
     }
-
-    await query(
-      `UPDATE documents SET status='ready', page_count=$1, chunk_count=$2, updated_at=NOW() WHERE id=$3`,
-      [pageCount, allChunks.length, documentId]
-    );
   } catch (err: any) {
     console.error('Processing error:', err);
-    await query(
-      `UPDATE documents SET status='error', error_message=$1 WHERE id=$2`,
-      [err.message || 'Processing failed', documentId]
-    );
+    await query(`UPDATE documents SET status='failed' WHERE id=$1 AND user_id=$2`, [documentId, userId]).catch(() => {});
   }
 }
 
-// Upload a document
-router.post('/', auth, upload.single('file'), async (req: AuthRequest, res: Response) => {
-  if (!req.file) {
-    res.status(400).json({ error: 'No file uploaded' });
-    return;
-  }
-
-  const userId = req.userId!;
-  const originalFilename = req.file.originalname;
-  const filePath = req.file.path;
-  const fileSize = req.file.size;
-
-  try {
-    // If a document with the same filename exists for this user, replace it
-    const existing = await query(
-      'SELECT id, file_path FROM documents WHERE user_id=$1 AND original_filename=$2',
-      [userId, originalFilename]
-    );
-
-    if (existing.rows.length > 0) {
-      const old = existing.rows[0];
-      // Delete old file from disk
-      if (fs.existsSync(old.file_path)) fs.unlinkSync(old.file_path);
-      // Delete old document (cascades to chunks)
-      await query('DELETE FROM documents WHERE id=$1 AND user_id=$2', [old.id, userId]);
+router.post('/', auth, (req: AuthRequest, res: Response) => {
+  upload.single('file')(req as any, res as any, async (uploadErr: any) => {
+    if (uploadErr) {
+      res.status(400).json({ error: uploadErr.message });
+      return;
+    }
+    if (!req.file) {
+      res.status(400).json({ error: 'No file uploaded' });
+      return;
     }
 
-    const result = await query(
-      `INSERT INTO documents (user_id, original_filename, file_path, file_size, mime_type, status)
-       VALUES ($1, $2, $3, $4, $5, 'processing')
-       RETURNING id, original_filename, status, created_at`,
-      [userId, originalFilename, filePath, fileSize, req.file.mimetype]
-    );
+    const userId = req.userId!;
+    const filename = path.basename(req.file.originalname);
+    const filePath = req.file.path;
+    const client = await pool.connect();
 
-    const doc = result.rows[0];
+    try {
+      await client.query('BEGIN');
+      const prev = await client.query(
+        `SELECT id, version, file_path FROM documents
+          WHERE user_id=$1 AND filename=$2 AND is_active FOR UPDATE`,
+        [userId, filename]
+      );
+      const prevRow = prev.rows[0];
+      if (prevRow) {
+        // Old version stops serving answers immediately; its chunks are purged.
+        await client.query(`UPDATE documents SET is_active=FALSE WHERE id=$1`, [prevRow.id]);
+        await client.query(`DELETE FROM document_chunks WHERE document_id=$1 AND user_id=$2`, [prevRow.id, userId]);
+      }
+      const ins = await client.query(
+        `INSERT INTO documents (user_id, filename, version, file_path)
+         VALUES ($1,$2,$3,$4) RETURNING id, filename, version, status, created_at`,
+        [userId, filename, (prevRow?.version ?? 0) + 1, filePath]
+      );
+      await client.query('COMMIT');
 
-    // Process asynchronously so we can return immediately
-    setImmediate(() => processDocument(doc.id, userId, filePath));
-
-    res.status(202).json({
-      id: doc.id,
-      name: doc.original_filename,
-      status: 'processing',
-      createdAt: doc.created_at,
-    });
-  } catch (err) {
-    // Clean up uploaded file on error
-    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-    console.error('Upload error:', err);
-    res.status(500).json({ error: 'Upload failed' });
-  }
+      if (prevRow) removeFile(prevRow.file_path);
+      const doc = ins.rows[0];
+      setImmediate(() => processDocument(doc.id, userId, filePath));
+      res.status(202).json(doc);
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      removeFile(filePath);
+      console.error('Upload error:', err);
+      res.status(500).json({ error: 'Upload failed' });
+    } finally {
+      client.release();
+    }
+  });
 });
 
-// List documents for the authenticated user
 router.get('/', auth, async (req: AuthRequest, res: Response) => {
   const result = await query(
-    `SELECT id, original_filename AS name, status, file_size, page_count, chunk_count, error_message, created_at, updated_at
-     FROM documents WHERE user_id=$1 ORDER BY created_at DESC`,
+    `SELECT d.id, d.filename, d.version, d.status, d.summary, d.suggested_questions, d.created_at,
+            (SELECT COUNT(*)::int FROM document_chunks c WHERE c.document_id=d.id AND c.user_id=d.user_id) AS chunk_count,
+            (SELECT COALESCE(MAX(page_number),0) FROM document_chunks c WHERE c.document_id=d.id AND c.user_id=d.user_id) AS page_count
+       FROM documents d WHERE d.user_id=$1 AND d.is_active ORDER BY d.created_at DESC`,
     [req.userId]
   );
   res.json(result.rows);
 });
 
-// Get a single document (ownership enforced)
-router.get('/:id', auth, async (req: AuthRequest, res: Response) => {
-  const result = await query(
-    `SELECT id, original_filename AS name, status, file_size, page_count, chunk_count, error_message, created_at
-     FROM documents WHERE id=$1 AND user_id=$2`,
-    [req.params.id, req.userId]
-  );
-
-  if (result.rows.length === 0) {
-    res.status(404).json({ error: 'Document not found' });
-    return;
-  }
-
-  res.json(result.rows[0]);
-});
-
-// Delete a document and all its data
 router.delete('/:id', auth, async (req: AuthRequest, res: Response) => {
-  const result = await query(
-    'SELECT id, file_path FROM documents WHERE id=$1 AND user_id=$2',
+  const found = await query(
+    `SELECT id, file_path FROM documents WHERE id=$1 AND user_id=$2`,
     [req.params.id, req.userId]
-  );
-
-  if (result.rows.length === 0) {
+  ).catch(() => null);
+  if (!found || found.rows.length === 0) {
     res.status(404).json({ error: 'Document not found' });
     return;
   }
-
-  const doc = result.rows[0];
-
-  // Delete file from disk first
-  if (fs.existsSync(doc.file_path)) {
-    fs.unlinkSync(doc.file_path);
-  }
-
-  // Delete from DB (cascades to chunks)
+  const doc = found.rows[0];
   await query('DELETE FROM documents WHERE id=$1 AND user_id=$2', [doc.id, req.userId]);
-
+  removeFile(doc.file_path);
   res.status(204).send();
 });
 

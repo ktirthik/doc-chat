@@ -1,8 +1,10 @@
 import OpenAI from 'openai';
 
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+import { env } from '../config/env';
 
-const MODEL = 'text-embedding-3-small';
+const openai = new OpenAI({ apiKey: env.OPENAI_API_KEY });
+
+const MODEL = env.EMBEDDING_MODEL;
 const MAX_CHARS = 32000; // safe limit below 8192 token max
 
 export async function generateEmbedding(text: string): Promise<number[]> {

@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
+import { env } from '../config/env';
 
 export interface AuthRequest extends Request {
   userId?: string;
@@ -15,7 +16,7 @@ export function auth(req: AuthRequest, res: Response, next: NextFunction) {
 
   const token = header.slice(7);
   try {
-    const payload = jwt.verify(token, process.env.JWT_SECRET || 'dev-secret') as {
+    const payload = jwt.verify(token, env.JWT_SECRET) as {
       userId: string;
       email: string;
     };

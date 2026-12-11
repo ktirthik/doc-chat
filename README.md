@@ -10,7 +10,7 @@ RAG-based document Q&A. Upload PDFs, ask questions in plain language, get cited 
 
 ```bash
 cp .env.example .env
-# Open .env and set OPENAI_API_KEY and ANTHROPIC_API_KEY
+# Open .env and set OPENAI_API_KEY, ANTHROPIC_API_KEY and JWT_SECRET (openssl rand -hex 32)
 docker-compose up --build
 ```
 
@@ -109,12 +109,19 @@ Anthropic doesn't have a standalone embeddings API. `text-embedding-3-small` is 
 ## Schema
 
 ```
-users              (id, email, password_hash, created_at)
-documents          (id, user_id, original_filename, file_path, file_size, status, page_count, chunk_count, ...)
-document_chunks    (id, document_id, user_id, content, page_number, chunk_index, embedding vector(1536))
-chat_sessions      (id, user_id, title, document_ids[], created_at, updated_at)
-chat_messages      (id, session_id, user_id, role, content, sources jsonb, created_at)
+users           (id, email, password_hash, created_at)
+documents       (id, user_id, filename, version, is_active, file_path, summary,
+                 suggested_questions jsonb, status processing|ready|failed, created_at)
+document_chunks (id, document_id -> documents ON DELETE CASCADE, user_id, content,
+                 page_number, chunk_index, embedding vector(1536))
+chat_messages   (id, user_id, role, content, citations jsonb, created_at)
 ```
+
+Indexes: HNSW on `document_chunks.embedding` (cosine), B-tree on `(user_id, document_id)`, and a partial unique index so a user can have only one *active* version of a filename.
+
+Re-uploading a filename bumps `version`, sets the old row `is_active = false`, and purges its chunks and file in the same transaction, so retrieval (which requires `is_active AND status = 'ready'`) can never return text from a superseded version.
+
+`summary` and `suggested_questions` exist in the schema but are not populated yet.
 
 ---
 

@@ -19,6 +19,8 @@ RAG-based document Q&A app. Users upload PDFs, ask questions, get cited answers.
 - Never return document content from one user's documents to another user.
 - When a document is deleted: delete file from disk first, then DB (cascade handles chunks).
 - When re-uploading a file with the same name: delete the old document and all its chunks before inserting the new one.
+- Config comes only from `backend/src/config/env.ts` (Zod, strict). Never read `process.env` elsewhere.
+- Retrieval must filter `user_id`, `is_active` and `status='ready'`.
 - Use `setImmediate` for background PDF processing — the upload route returns 202 immediately.
 - The RAG retrieval always passes `userId` and optionally `documentIds` (never queries all users).
 - SSE streaming: always send `data: {...}\n\n` format with type field (`delta`, `sources`, `done`, `error`).
@@ -48,4 +50,4 @@ npm run dev           # starts frontend:3000 and backend:3001
 - Synchronous PDF processing (simpler than a queue for this scale)
 - SSE over WebSockets (HTTP, stateless, easier to debug)
 - JWT in localStorage (trade-off: simpler but not httpOnly — noted in README)
-- One session per user, replace-on-reupload for document versioning
+- Single conversation per user (`chat_messages` has no session id); replace-on-reupload via `version`/`is_active`

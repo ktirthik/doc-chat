@@ -1,8 +1,7 @@
 import { Pool, QueryResult, QueryResultRow } from 'pg';
+import { env } from '../config/env';
 
-export const pool = new Pool({
-  connectionString: process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/docsai',
-});
+export const pool = new Pool({ connectionString: env.DATABASE_URL });
 
 export async function query<T extends QueryResultRow = any>(
   text: string,

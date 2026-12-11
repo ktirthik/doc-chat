@@ -1,24 +1,16 @@
-import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
-import path from 'path';
 import fs from 'fs';
+import { env } from './config/env';
 import authRouter from './routes/auth';
 import documentsRouter from './routes/documents';
 import chatRouter from './routes/chat';
 
 const app = express();
-const PORT = process.env.PORT || 3001;
 
-// Ensure upload directory exists
-const uploadDir = process.env.UPLOAD_DIR || './uploads';
-if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
+fs.mkdirSync(env.UPLOAD_DIR, { recursive: true });
 
-app.use(cors({
-  origin: process.env.FRONTEND_URL || 'http://localhost:3000',
-  credentials: true,
-}));
-
+app.use(cors({ origin: env.FRONTEND_URL, credentials: true }));
 app.use(express.json());
 
 app.use('/api/auth', authRouter);
@@ -27,8 +19,6 @@ app.use('/api/chat', chatRouter);
 
 app.get('/health', (_req, res) => res.json({ ok: true }));
 
-app.listen(PORT, () => {
-  console.log(`Backend running on http://localhost:${PORT}`);
+app.listen(env.PORT, () => {
+  console.log(`Backend running on http://localhost:${env.PORT}`);
 });
-
-export default app;

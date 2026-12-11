@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { query } from '../db';
+import { env } from '../config/env';
 import { auth, AuthRequest } from '../middleware/auth';
 
 const router = Router();
@@ -37,8 +38,8 @@ router.post('/register', async (req: Request, res: Response) => {
     const user = result.rows[0];
     const token = jwt.sign(
       { userId: user.id, email: user.email },
-      process.env.JWT_SECRET || 'dev-secret',
-      { expiresIn: '7d' }
+      env.JWT_SECRET,
+      { expiresIn: env.JWT_EXPIRES_IN as jwt.SignOptions['expiresIn'] }
     );
 
     res.status(201).json({ token, user: { id: user.id, email: user.email } });
@@ -76,8 +77,8 @@ router.post('/login', async (req: Request, res: Response) => {
 
     const token = jwt.sign(
       { userId: user.id, email: user.email },
-      process.env.JWT_SECRET || 'dev-secret',
-      { expiresIn: '7d' }
+      env.JWT_SECRET,
+      { expiresIn: env.JWT_EXPIRES_IN as jwt.SignOptions['expiresIn'] }
     );
 
     res.json({ token, user: { id: user.id, email: user.email } });

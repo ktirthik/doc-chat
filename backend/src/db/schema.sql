@@ -1,63 +1,55 @@
 CREATE EXTENSION IF NOT EXISTS vector;
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 CREATE TABLE IF NOT EXISTS users (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  email TEXT UNIQUE NOT NULL,
+  id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  email         TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
-  created_at TIMESTAMPTZ DEFAULT NOW()
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS documents (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  user_id UUID REFERENCES users(id) ON DELETE CASCADE NOT NULL,
-  original_filename TEXT NOT NULL,
-  file_path TEXT NOT NULL,
-  file_size BIGINT DEFAULT 0,
-  mime_type TEXT DEFAULT 'application/pdf',
-  status TEXT DEFAULT 'processing' CHECK (status IN ('processing', 'ready', 'error')),
-  error_message TEXT,
-  page_count INT DEFAULT 0,
-  chunk_count INT DEFAULT 0,
-  created_at TIMESTAMPTZ DEFAULT NOW(),
-  updated_at TIMESTAMPTZ DEFAULT NOW(),
-  UNIQUE(user_id, original_filename)
+  id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id             UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  filename            TEXT NOT NULL,
+  version             INT NOT NULL DEFAULT 1 CHECK (version >= 1),
+  is_active           BOOLEAN NOT NULL DEFAULT TRUE,
+  file_path           TEXT NOT NULL,
+  summary             TEXT,
+  suggested_questions JSONB NOT NULL DEFAULT '[]'::jsonb,
+  status              TEXT NOT NULL DEFAULT 'processing'
+                      CHECK (status IN ('processing', 'ready', 'failed')),
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (user_id, filename, version)
 );
+
+-- At most one active version per (user, filename).
+CREATE UNIQUE INDEX IF NOT EXISTS uq_documents_one_active
+  ON documents (user_id, filename) WHERE is_active;
+CREATE INDEX IF NOT EXISTS idx_documents_user ON documents (user_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS document_chunks (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  document_id UUID REFERENCES documents(id) ON DELETE CASCADE NOT NULL,
-  user_id UUID REFERENCES users(id) ON DELETE CASCADE NOT NULL,
-  content TEXT NOT NULL,
-  page_number INT NOT NULL DEFAULT 1,
-  chunk_index INT NOT NULL DEFAULT 0,
-  embedding vector(1536),
-  created_at TIMESTAMPTZ DEFAULT NOW()
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  document_id UUID NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  content     TEXT NOT NULL,
+  page_number INT NOT NULL CHECK (page_number >= 1),
+  chunk_index INT NOT NULL CHECK (chunk_index >= 0),
+  embedding   vector(1536) NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_chunks_user ON document_chunks(user_id);
-CREATE INDEX IF NOT EXISTS idx_chunks_document ON document_chunks(document_id);
-CREATE INDEX IF NOT EXISTS idx_chunks_embedding ON document_chunks
-  USING ivfflat (embedding vector_cosine_ops) WITH (lists = 100);
-
-CREATE TABLE IF NOT EXISTS chat_sessions (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  user_id UUID REFERENCES users(id) ON DELETE CASCADE NOT NULL,
-  title TEXT DEFAULT 'New Chat',
-  document_ids UUID[] DEFAULT '{}',
-  created_at TIMESTAMPTZ DEFAULT NOW(),
-  updated_at TIMESTAMPTZ DEFAULT NOW()
-);
+CREATE INDEX IF NOT EXISTS idx_chunks_user_document ON document_chunks (user_id, document_id);
+CREATE INDEX IF NOT EXISTS idx_chunks_embedding_hnsw
+  ON document_chunks USING hnsw (embedding vector_cosine_ops)
+  WITH (m = 16, ef_construction = 64);
 
 CREATE TABLE IF NOT EXISTS chat_messages (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-  session_id UUID REFERENCES chat_sessions(id) ON DELETE CASCADE NOT NULL,
-  user_id UUID REFERENCES users(id) ON DELETE CASCADE NOT NULL,
-  role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
-  content TEXT NOT NULL,
-  sources JSONB DEFAULT '[]',
-  created_at TIMESTAMPTZ DEFAULT NOW()
+  id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role       TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+  content    TEXT NOT NULL,
+  citations  JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_messages_session ON chat_messages(session_id);
-CREATE INDEX IF NOT EXISTS idx_sessions_user ON chat_sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_messages_user_created ON chat_messages (user_id, created_at);
