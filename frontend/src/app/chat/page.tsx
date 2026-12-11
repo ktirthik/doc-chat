@@ -187,7 +187,7 @@ export default function ChatPage() {
               {uploading ? 'Uploading…' : '+ Upload PDF'}
             </button>
           </div>
-          <input ref={fileRef} type="file" accept="application/pdf" className="hidden" onChange={onUpload} />
+          <input ref={fileRef} type="file" accept=".pdf,.txt,.md,.docx" className="hidden" onChange={onUpload} />
           {uploadError && <p className="text-xs text-red-500 mb-2">{uploadError}</p>}
           <p className="text-xs text-gray-400 mb-2">
             {selected.size === 0 ? 'Searching all documents. Tick some to narrow it.' : `Searching ${selected.size} selected`}

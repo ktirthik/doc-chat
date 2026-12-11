@@ -62,7 +62,7 @@ export const api = {
     const token = getToken();
     const form = new FormData();
     form.append('file', file);
-    return fetch(`${BASE_URL}/api/documents`, {
+    return fetch(`${BASE_URL}/api/documents/upload`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
       body: form,

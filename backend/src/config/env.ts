@@ -21,6 +21,7 @@ const envSchema = z
     UPLOAD_DIR: z.string().min(1).default('./uploads'),
     MAX_UPLOAD_MB: z.coerce.number().int().min(1).max(200).default(50),
     FRONTEND_URL: z.string().url().default('http://localhost:3000'),
+    LLAMA_CLOUD_API_KEY: z.string().min(1).optional(),
   })
   .strict();
 
@@ -28,12 +29,13 @@ export type Env = z.infer<typeof envSchema>;
 
 function loadEnv(): Env {
   const { NODE_ENV, PORT, DATABASE_URL, JWT_SECRET, JWT_EXPIRES_IN, OPENAI_API_KEY,
-    ANTHROPIC_API_KEY, EMBEDDING_MODEL, CHAT_MODEL, UPLOAD_DIR, MAX_UPLOAD_MB, FRONTEND_URL } =
-    process.env;
+    ANTHROPIC_API_KEY, EMBEDDING_MODEL, CHAT_MODEL, UPLOAD_DIR, MAX_UPLOAD_MB, FRONTEND_URL,
+    LLAMA_CLOUD_API_KEY } = process.env;
 
   const parsed = envSchema.safeParse({
     NODE_ENV, PORT, DATABASE_URL, JWT_SECRET, JWT_EXPIRES_IN, OPENAI_API_KEY,
     ANTHROPIC_API_KEY, EMBEDDING_MODEL, CHAT_MODEL, UPLOAD_DIR, MAX_UPLOAD_MB, FRONTEND_URL,
+    LLAMA_CLOUD_API_KEY,
   });
 
   if (!parsed.success) {
