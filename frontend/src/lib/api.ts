@@ -43,8 +43,12 @@ async function apiFetch(path: string, options: RequestInit = {}) {
 
 // Auth
 export const api = {
+  signup: (email: string, password: string) =>
+    apiFetch('/api/auth/signup', { method: 'POST', body: JSON.stringify({ email, password }) }),
+
+  // alias kept so any existing callers keep working
   register: (email: string, password: string) =>
-    apiFetch('/api/auth/register', { method: 'POST', body: JSON.stringify({ email, password }) }),
+    apiFetch('/api/auth/signup', { method: 'POST', body: JSON.stringify({ email, password }) }),
 
   login: (email: string, password: string) =>
     apiFetch('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),

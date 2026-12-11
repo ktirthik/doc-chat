@@ -3,8 +3,7 @@ import jwt from 'jsonwebtoken';
 import { env } from '../config/env';
 
 export interface AuthRequest extends Request {
-  userId?: string;
-  userEmail?: string;
+  user?: { id: string; email: string };
 }
 
 export function auth(req: AuthRequest, res: Response, next: NextFunction) {
@@ -20,8 +19,7 @@ export function auth(req: AuthRequest, res: Response, next: NextFunction) {
       userId: string;
       email: string;
     };
-    req.userId = payload.userId;
-    req.userEmail = payload.email;
+    req.user = { id: payload.userId, email: payload.email };
     next();
   } catch {
     res.status(401).json({ error: 'Invalid token' });

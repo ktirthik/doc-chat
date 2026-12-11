@@ -13,7 +13,7 @@ const router = Router();
 
 const storage = multer.diskStorage({
   destination: (req: any, _file, cb) => {
-    const dir = path.join(env.UPLOAD_DIR, req.userId!);
+    const dir = path.join(env.UPLOAD_DIR, req.user!.id);
     fs.mkdirSync(dir, { recursive: true });
     cb(null, dir);
   },
@@ -88,7 +88,7 @@ router.post('/', auth, (req: AuthRequest, res: Response) => {
       return;
     }
 
-    const userId = req.userId!;
+    const userId = req.user!.id;
     const filename = path.basename(req.file.originalname);
     const filePath = req.file.path;
     const client = await pool.connect();
@@ -134,7 +134,7 @@ router.get('/', auth, async (req: AuthRequest, res: Response) => {
             (SELECT COUNT(*)::int FROM document_chunks c WHERE c.document_id=d.id AND c.user_id=d.user_id) AS chunk_count,
             (SELECT COALESCE(MAX(page_number),0) FROM document_chunks c WHERE c.document_id=d.id AND c.user_id=d.user_id) AS page_count
        FROM documents d WHERE d.user_id=$1 AND d.is_active ORDER BY d.created_at DESC`,
-    [req.userId]
+    [req.user!.id]
   );
   res.json(result.rows);
 });
@@ -142,14 +142,14 @@ router.get('/', auth, async (req: AuthRequest, res: Response) => {
 router.delete('/:id', auth, async (req: AuthRequest, res: Response) => {
   const found = await query(
     `SELECT id, file_path FROM documents WHERE id=$1 AND user_id=$2`,
-    [req.params.id, req.userId]
+    [req.params.id, req.user!.id]
   ).catch(() => null);
   if (!found || found.rows.length === 0) {
     res.status(404).json({ error: 'Document not found' });
     return;
   }
   const doc = found.rows[0];
-  await query('DELETE FROM documents WHERE id=$1 AND user_id=$2', [doc.id, req.userId]);
+  await query('DELETE FROM documents WHERE id=$1 AND user_id=$2', [doc.id, req.user!.id]);
   removeFile(doc.file_path);
   res.status(204).send();
 });

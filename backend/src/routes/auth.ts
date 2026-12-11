@@ -7,7 +7,7 @@ import { auth, AuthRequest } from '../middleware/auth';
 
 const router = Router();
 
-router.post('/register', async (req: Request, res: Response) => {
+async function handleSignup(req: Request, res: Response) {
   const { email, password } = req.body;
 
   if (!email || !password) {
@@ -20,7 +20,7 @@ router.post('/register', async (req: Request, res: Response) => {
     return;
   }
 
-  const emailLower = email.toLowerCase().trim();
+  const emailLower = (email as string).toLowerCase().trim();
 
   try {
     const existing = await query('SELECT id FROM users WHERE email = $1', [emailLower]);
@@ -44,10 +44,15 @@ router.post('/register', async (req: Request, res: Response) => {
 
     res.status(201).json({ token, user: { id: user.id, email: user.email } });
   } catch (err) {
-    console.error('Register error:', err);
+    console.error('Signup error:', err);
     res.status(500).json({ error: 'Registration failed' });
   }
-});
+}
+
+// POST /api/auth/signup  (canonical)
+router.post('/signup', handleSignup);
+// POST /api/auth/register  (kept for backward compat)
+router.post('/register', handleSignup);
 
 router.post('/login', async (req: Request, res: Response) => {
   const { email, password } = req.body;
@@ -60,7 +65,7 @@ router.post('/login', async (req: Request, res: Response) => {
   try {
     const result = await query(
       'SELECT id, email, password_hash FROM users WHERE email = $1',
-      [email.toLowerCase().trim()]
+      [(email as string).toLowerCase().trim()]
     );
 
     const user = result.rows[0];
@@ -88,8 +93,8 @@ router.post('/login', async (req: Request, res: Response) => {
   }
 });
 
-router.get('/me', auth, async (req: AuthRequest, res: Response) => {
-  res.json({ id: req.userId, email: req.userEmail });
+router.get('/me', auth, (req: AuthRequest, res: Response) => {
+  res.json(req.user);
 });
 
 export default router;

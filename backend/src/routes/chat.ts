@@ -12,18 +12,18 @@ router.get('/messages', auth, async (req: AuthRequest, res: Response) => {
   const result = await query(
     `SELECT id, role, content, citations, created_at FROM chat_messages
       WHERE user_id=$1 ORDER BY created_at ASC`,
-    [req.userId]
+    [req.user!.id]
   );
   res.json(result.rows);
 });
 
 router.delete('/messages', auth, async (req: AuthRequest, res: Response) => {
-  await query('DELETE FROM chat_messages WHERE user_id=$1', [req.userId]);
+  await query('DELETE FROM chat_messages WHERE user_id=$1', [req.user!.id]);
   res.status(204).send();
 });
 
 router.post('/messages', auth, async (req: AuthRequest, res: Response) => {
-  const userId = req.userId!;
+  const userId = req.user!.id;
   const content = typeof req.body?.content === 'string' ? req.body.content.trim() : '';
   const documentIds: string[] = Array.isArray(req.body?.documentIds)
     ? req.body.documentIds.filter((x: unknown) => typeof x === 'string')
